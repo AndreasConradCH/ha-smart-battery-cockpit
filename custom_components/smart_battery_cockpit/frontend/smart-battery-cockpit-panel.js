@@ -98,6 +98,35 @@ class SmartBatteryCockpitPanel extends HTMLElement {
     }
   }
 
+  async _excludeEntity(entityId, friendlyName) {
+    if (!this._hass) return;
+    if (!confirm(`Exclude "${friendlyName}" (${entityId}) from Smart Battery Cockpit?\nYou can restore it anytime under the "Excluded" tab or in Integration Options.`)) return;
+    try {
+      this._data = await this._hass.callWS({
+        type: "smart_battery_cockpit/exclude_entity",
+        entity_id: entityId,
+      });
+      this._updateUI();
+      this._showToast(`🙈 Excluded ${friendlyName}.`, "#64748b");
+    } catch (err) {
+      this._showToast("Error excluding sensor: " + (err.message || err), "#dc2626");
+    }
+  }
+
+  async _restoreEntity(entityId) {
+    if (!this._hass) return;
+    try {
+      this._data = await this._hass.callWS({
+        type: "smart_battery_cockpit/restore_entity",
+        entity_id: entityId,
+      });
+      this._updateUI();
+      this._showToast(`↩️ Restored ${entityId}!`, "#16a34a");
+    } catch (err) {
+      this._showToast("Error restoring sensor: " + (err.message || err), "#dc2626");
+    }
+  }
+
   _renderShell() {
     this.shadowRoot.innerHTML = `
       <style>
@@ -203,6 +232,7 @@ class SmartBatteryCockpitPanel extends HTMLElement {
             <div class="tab active" data-tab="devices">📊 All Devices (<span id="tabCountDevices">0</span>)</div>
             <div class="tab" data-tab="history">📓 Swap Logbook (<span id="tabCountHistory">0</span>)</div>
             <div class="tab" data-tab="inventory">🧰 Battery Inventory</div>
+            <div class="tab" data-tab="excluded">🙈 Excluded (<span id="tabCountExcluded">0</span>)</div>
           </div>
           <div class="filters" id="deviceFilters">
             <input type="text" id="searchInput" placeholder="🔍 Search device or room..." />
@@ -231,6 +261,13 @@ class SmartBatteryCockpitPanel extends HTMLElement {
         </div>
 
         <div id="viewInventory" style="display:none;"><div class="type-grid" id="inventoryGrid"></div></div>
+
+        <div id="viewExcluded" class="table-wrap" style="display:none;">
+          <table>
+            <thead><tr><th>Excluded Entity ID</th><th>Action</th></tr></thead>
+            <tbody id="excludedBody"></tbody>
+          </table>
+        </div>
       </div>
 
       <div class="modal-backdrop" id="chartModal">
@@ -279,6 +316,7 @@ class SmartBatteryCockpitPanel extends HTMLElement {
         sr.getElementById("deviceFilters").style.display = this._activeTab === "devices" ? "flex" : "none";
         sr.getElementById("viewHistory").style.display = this._activeTab === "history" ? "block" : "none";
         sr.getElementById("viewInventory").style.display = this._activeTab === "inventory" ? "block" : "none";
+        sr.getElementById("viewExcluded").style.display = this._activeTab === "excluded" ? "block" : "none";
       });
     });
   }
@@ -295,6 +333,25 @@ class SmartBatteryCockpitPanel extends HTMLElement {
     sr.getElementById("kpiAnomaly").textContent = d.anomaly_count;
     sr.getElementById("tabCountDevices").textContent = d.total_devices;
     sr.getElementById("tabCountHistory").textContent = d.swap_history.length;
+    const excl = d.excluded_entities || [];
+    sr.getElementById("tabCountExcluded").textContent = excl.length;
+    const eb = sr.getElementById("excludedBody");
+    if (excl.length === 0) {
+      eb.innerHTML = `<tr><td colspan="2" style="text-align:center;color:#94a3b8;padding:24px;">No sensors excluded. Disabled or hidden HA entities are skipped automatically.</td></tr>`;
+    } else {
+      eb.innerHTML = excl
+        .map(
+          (eid) => `
+          <tr>
+            <td><code>${eid}</code></td>
+            <td><button class="btn btn-sm btn-success" data-restore="${eid}">↩️ Restore</button></td>
+          </tr>`
+        )
+        .join("");
+      eb.querySelectorAll("[data-restore]").forEach((btn) => {
+        btn.addEventListener("click", () => this._restoreEntity(btn.dataset.restore));
+      });
+    }
 
     const rf = sr.getElementById("roomFilter");
     if (rf.options.length <= 1) {
@@ -416,10 +473,11 @@ class SmartBatteryCockpitPanel extends HTMLElement {
           swapHtml = `<div><strong>${dt}</strong></div><div style="font-size:0.76rem;color:#22c55e">${d.days_since_swap ?? 0}d active</div>`;
         }
 
-        const actionHtml =
+        const swapBtnHtml =
           d.days_since_swap === 0
             ? `<span style="color:#22c55e;font-size:0.8rem;font-weight:600;">✅ Logged</span>`
             : `<button class="btn btn-sm" data-swap="${d.entity_id}">🔋 Swap now</button>`;
+        const actionHtml = `<div style="display:flex;gap:6px;align-items:center;">${swapBtnHtml}<button class="btn btn-sm" title="Exclude / ignore this sensor" data-exclude="${d.entity_id}">🙈</button></div>`;
 
         return `
           <tr>
@@ -445,6 +503,10 @@ class SmartBatteryCockpitPanel extends HTMLElement {
     tbody.querySelectorAll("[data-swap]").forEach((btn) => {
       const dev = this._data.devices.find((x) => x.entity_id === btn.dataset.swap);
       btn.addEventListener("click", () => this._confirmSwap(dev.entity_id, dev.friendly_name, dev.last_level ?? 10, 100));
+    });
+    tbody.querySelectorAll("[data-exclude]").forEach((btn) => {
+      const dev = this._data.devices.find((x) => x.entity_id === btn.dataset.exclude);
+      btn.addEventListener("click", () => this._excludeEntity(dev.entity_id, dev.friendly_name));
     });
   }
 

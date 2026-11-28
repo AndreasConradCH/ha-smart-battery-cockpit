@@ -19,6 +19,8 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_roundtrip)
     websocket_api.async_register_command(hass, ws_confirm_swap)
     websocket_api.async_register_command(hass, ws_dismiss_swap)
+    websocket_api.async_register_command(hass, ws_exclude_entity)
+    websocket_api.async_register_command(hass, ws_restore_entity)
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/get_data"})
@@ -102,5 +104,49 @@ async def ws_dismiss_swap(
         connection.send_error(msg["id"], "not_ready", "Smart Battery Cockpit is not initialized.")
         return
     await manager.async_dismiss_swap(msg["entity_id"])
+    data = await manager.async_get_data()
+    connection.send_result(msg["id"], data)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/exclude_entity",
+        vol.Required("entity_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_exclude_entity(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Exclude a battery sensor from Smart Battery Cockpit."""
+    manager = hass.data.get(DOMAIN, {}).get("manager")
+    if manager is None:
+        connection.send_error(msg["id"], "not_ready", "Smart Battery Cockpit is not initialized.")
+        return
+    await manager.async_exclude_entity(msg["entity_id"])
+    data = await manager.async_get_data()
+    connection.send_result(msg["id"], data)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/restore_entity",
+        vol.Required("entity_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_restore_entity(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Restore a previously excluded battery sensor."""
+    manager = hass.data.get(DOMAIN, {}).get("manager")
+    if manager is None:
+        connection.send_error(msg["id"], "not_ready", "Smart Battery Cockpit is not initialized.")
+        return
+    await manager.async_restore_entity(msg["entity_id"])
     data = await manager.async_get_data()
     connection.send_result(msg["id"], data)

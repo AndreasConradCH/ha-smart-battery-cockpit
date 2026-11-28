@@ -9,6 +9,7 @@
           "roundtrip_hour": "Uhrzeit für den täglichen Round-Trip (0–23 Uhr)",
           "jump_threshold": "Mindestsprung für Batteriewechsel-Erkennung (%)",
           "exclude_rechargeable": "Handys, Laptops, Tablets & Saugroboter automatisch ausblenden",
+          "excluded_entities": "Bestimmte Batterie-Sensoren ausschließen (z. B. Battery-Notes-Duplikate)",
           "show_sidebar": "Batterie-Cockpit in der Home Assistant Seitenleiste anzeigen"
         }
       }
@@ -27,6 +28,7 @@
           "roundtrip_hour": "Uhrzeit für den täglichen Round-Trip (0–23 Uhr)",
           "jump_threshold": "Mindestsprung für Batteriewechsel-Erkennung (%)",
           "exclude_rechargeable": "Handys, Laptops, Tablets & Saugroboter automatisch ausblenden",
+          "excluded_entities": "Bestimmte Batterie-Sensoren ausschließen (z. B. Battery-Notes-Duplikate)",
           "show_sidebar": "Batterie-Cockpit in der Home Assistant Seitenleiste anzeigen"
         }
       }

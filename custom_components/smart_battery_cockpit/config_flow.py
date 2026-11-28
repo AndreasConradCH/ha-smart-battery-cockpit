@@ -12,11 +12,13 @@ from homeassistant.helpers import selector
 
 from .const import (
     CONF_EXCLUDE_RECHARGEABLE,
+    CONF_EXCLUDED_ENTITIES,
     CONF_JUMP_THRESHOLD,
     CONF_NOTIFY_SERVICE,
     CONF_ROUNDTRIP_HOUR,
     CONF_SHOW_SIDEBAR,
     DEFAULT_EXCLUDE_RECHARGEABLE,
+    DEFAULT_EXCLUDED_ENTITIES,
     DEFAULT_JUMP_THRESHOLD,
     DEFAULT_NOTIFY_SERVICE,
     DEFAULT_ROUNDTRIP_HOUR,
@@ -80,6 +82,16 @@ def _build_schema(hass, defaults: dict[str, Any]) -> vol.Schema:
                 CONF_EXCLUDE_RECHARGEABLE,
                 default=defaults.get(CONF_EXCLUDE_RECHARGEABLE, DEFAULT_EXCLUDE_RECHARGEABLE),
             ): bool,
+            vol.Optional(
+                CONF_EXCLUDED_ENTITIES,
+                default=defaults.get(CONF_EXCLUDED_ENTITIES, DEFAULT_EXCLUDED_ENTITIES),
+            ): selector.EntitySelector(
+                selector.EntitySelectorConfig(
+                    domain="sensor",
+                    device_class="battery",
+                    multiple=True,
+                )
+            ),
             vol.Required(
                 CONF_SHOW_SIDEBAR,
                 default=defaults.get(CONF_SHOW_SIDEBAR, DEFAULT_SHOW_SIDEBAR),
@@ -110,6 +122,9 @@ class SmartBatteryCockpitConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     CONF_JUMP_THRESHOLD: int(user_input.get(CONF_JUMP_THRESHOLD, DEFAULT_JUMP_THRESHOLD)),
                     CONF_EXCLUDE_RECHARGEABLE: bool(
                         user_input.get(CONF_EXCLUDE_RECHARGEABLE, DEFAULT_EXCLUDE_RECHARGEABLE)
+                    ),
+                    CONF_EXCLUDED_ENTITIES: list(
+                        user_input.get(CONF_EXCLUDED_ENTITIES, DEFAULT_EXCLUDED_ENTITIES)
                     ),
                     CONF_SHOW_SIDEBAR: bool(user_input.get(CONF_SHOW_SIDEBAR, DEFAULT_SHOW_SIDEBAR)),
                 },
@@ -145,6 +160,9 @@ class SmartBatteryCockpitOptionsFlow(config_entries.OptionsFlow):
                     CONF_JUMP_THRESHOLD: int(user_input.get(CONF_JUMP_THRESHOLD, DEFAULT_JUMP_THRESHOLD)),
                     CONF_EXCLUDE_RECHARGEABLE: bool(
                         user_input.get(CONF_EXCLUDE_RECHARGEABLE, DEFAULT_EXCLUDE_RECHARGEABLE)
+                    ),
+                    CONF_EXCLUDED_ENTITIES: list(
+                        user_input.get(CONF_EXCLUDED_ENTITIES, DEFAULT_EXCLUDED_ENTITIES)
                     ),
                     CONF_SHOW_SIDEBAR: bool(user_input.get(CONF_SHOW_SIDEBAR, DEFAULT_SHOW_SIDEBAR)),
                 },

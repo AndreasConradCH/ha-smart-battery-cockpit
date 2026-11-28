@@ -9,6 +9,7 @@
           "roundtrip_hour": "Daily round-trip hour (0–23)",
           "jump_threshold": "Minimum upward jump to trigger swap confirmation (%)",
           "exclude_rechargeable": "Exclude phones, laptops, tablets & robot vacuums",
+          "excluded_entities": "Exclude specific battery sensors (e.g. Battery Notes duplicates)",
           "show_sidebar": "Show Battery Cockpit in Home Assistant sidebar"
         }
       }
@@ -27,6 +28,7 @@
           "roundtrip_hour": "Daily round-trip hour (0–23)",
           "jump_threshold": "Minimum upward jump to trigger swap confirmation (%)",
           "exclude_rechargeable": "Exclude phones, laptops, tablets & robot vacuums",
+          "excluded_entities": "Exclude specific battery sensors (e.g. Battery Notes duplicates)",
           "show_sidebar": "Show Battery Cockpit in Home Assistant sidebar"
         }
       }

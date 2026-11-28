@@ -21,12 +21,14 @@ from homeassistant.helpers.event import async_track_time_change
 
 from .const import (
     CONF_EXCLUDE_RECHARGEABLE,
+    CONF_EXCLUDED_ENTITIES,
     CONF_JUMP_THRESHOLD,
     CONF_NOTIFY_SERVICE,
     CONF_ROUNDTRIP_HOUR,
     CONF_SHOW_SIDEBAR,
     DB_FILENAME,
     DEFAULT_EXCLUDE_RECHARGEABLE,
+    DEFAULT_EXCLUDED_ENTITIES,
     DEFAULT_JUMP_THRESHOLD,
     DEFAULT_MIN_NEW_LEVEL,
     DEFAULT_NOTIFY_SERVICE,
@@ -60,6 +62,7 @@ class SmartBatteryManager:
         db_path = hass.config.path(DB_FILENAME)
         self.db = BatteryDatabase(db_path)
         self._unsubs: list[Any] = []
+        self._suppress_reload = False
 
     @property
     def notify_service(self) -> str:
@@ -78,6 +81,10 @@ class SmartBatteryManager:
         return bool(
             self.entry.options.get(CONF_EXCLUDE_RECHARGEABLE, DEFAULT_EXCLUDE_RECHARGEABLE)
         )
+
+    @property
+    def excluded_entities(self) -> set[str]:
+        return set(self.entry.options.get(CONF_EXCLUDED_ENTITIES, DEFAULT_EXCLUDED_ENTITIES))
 
     def _collect_snapshots(self) -> list[dict[str, Any]]:
         """Collect all battery percentage sensors and matching voltage/area/device metadata."""
@@ -100,9 +107,13 @@ class SmartBatteryManager:
             elif "battery_type" in low_eid or "batterietyp" in low_eid:
                 type_by_dev[entity_entry.device_id] = eid
 
+        excluded = self.excluded_entities
         snapshots: list[dict[str, Any]] = []
         for state in self.hass.states.async_all("sensor"):
             eid = state.entity_id
+            if eid in excluded:
+                continue
+
             attrs = state.attributes
             dc = attrs.get("device_class")
             unit = attrs.get("unit_of_measurement")
@@ -113,6 +124,8 @@ class SmartBatteryManager:
                 continue
 
             e_entry = ent_reg.async_get(eid)
+            if e_entry and (e_entry.disabled or e_entry.hidden_by is not None):
+                continue
             dev_id = e_entry.device_id if e_entry else None
             dev = dev_reg.async_get(dev_id) if dev_id else None
             platform = e_entry.platform if e_entry else ""
@@ -190,8 +203,35 @@ class SmartBatteryManager:
         async_dispatcher_send(self.hass, SIGNAL_DATA_UPDATED)
 
     async def async_get_data(self) -> dict[str, Any]:
-        """Return full dashboard data from SQLite."""
-        return await self.hass.async_add_executor_job(self.db.get_dashboard_data)
+        """Return full dashboard data from SQLite, including excluded entities list."""
+        data = await self.hass.async_add_executor_job(self.db.get_dashboard_data)
+        data["excluded_entities"] = sorted(self.excluded_entities)
+        return data
+
+    async def async_exclude_entity(self, entity_id: str) -> None:
+        """Add an entity_id to excluded_entities in entry options and resync SQLite."""
+        current = set(self.excluded_entities)
+        current.add(entity_id)
+        new_options = {**self.entry.options, CONF_EXCLUDED_ENTITIES: sorted(current)}
+        self._suppress_reload = True
+        try:
+            self.hass.config_entries.async_update_entry(self.entry, options=new_options)
+        finally:
+            self._suppress_reload = False
+        await self._dismiss_persistent_notification(entity_id)
+        await self.async_run_roundtrip()
+
+    async def async_restore_entity(self, entity_id: str) -> None:
+        """Remove an entity_id from excluded_entities in entry options and resync SQLite."""
+        current = set(self.excluded_entities)
+        current.discard(entity_id)
+        new_options = {**self.entry.options, CONF_EXCLUDED_ENTITIES: sorted(current)}
+        self._suppress_reload = True
+        try:
+            self.hass.config_entries.async_update_entry(self.entry, options=new_options)
+        finally:
+            self._suppress_reload = False
+        await self.async_run_roundtrip()
 
     async def async_confirm_swap(
         self,
@@ -278,7 +318,10 @@ class SmartBatteryManager:
     def _handle_state_changed(self, event: Event) -> None:
         """Detect rapid upward jumps on battery sensors in real time."""
         eid: str = event.data.get("entity_id", "")
-        if not eid.startswith("sensor."):
+        if not eid.startswith("sensor.") or eid in self.excluded_entities:
+            return
+        e_entry = er.async_get(self.hass).async_get(eid)
+        if e_entry and (e_entry.disabled or e_entry.hidden_by is not None):
             return
         new_state = event.data.get("new_state")
         old_state = event.data.get("old_state")
@@ -381,7 +424,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             frontend_url_path=PANEL_URL_PATH,
             sidebar_title=PANEL_TITLE,
             sidebar_icon=PANEL_ICON,
-            module_url=f"{STATIC_URL_PATH}/smart-battery-cockpit-panel.js",
+            module_url=f"{STATIC_URL_PATH}/smart-battery-cockpit-panel.js?v=1.1.0",
             embed_iframe=False,
             require_admin=False,
         )
@@ -394,6 +437,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def _async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Reload config entry when options change."""
+    manager: SmartBatteryManager | None = hass.data.get(DOMAIN, {}).get("manager")
+    if manager and manager._suppress_reload:
+        return
     await hass.config_entries.async_reload(entry.entry_id)
 
 
