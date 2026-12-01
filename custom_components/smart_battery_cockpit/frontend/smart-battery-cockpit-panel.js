@@ -718,4 +718,6 @@ class SmartBatteryCockpitPanel extends HTMLElement {
   }
 }
 
-customElements.define("smart-battery-cockpit-panel", SmartBatteryCockpitPanel);
+if (!customElements.get("smart-battery-cockpit-panel")) {
+  customElements.define("smart-battery-cockpit-panel", SmartBatteryCockpitPanel);
+}

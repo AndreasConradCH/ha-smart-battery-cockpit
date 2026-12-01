@@ -150,6 +150,7 @@ class BatteryDatabase:
         snapshots: list[dict[str, Any]],
         jump_threshold: float = 25.0,
         detect_jumps: bool = True,
+        removable_ids: set[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Sync device metadata, write daily roundtrip snapshot, and return newly detected jumps."""
         today_str = datetime.date.today().isoformat()
@@ -157,15 +158,14 @@ class BatteryDatabase:
         now_iso = datetime.datetime.now().isoformat(timespec="seconds")
         detected_jumps: list[dict[str, Any]] = []
 
-        active_ids = {s["entity_id"] for s in snapshots}
-
         with self._connect() as conn:
             cur = conn.cursor()
-            # Remove devices that were excluded or deleted in HA
-            if active_ids:
+            # Only remove devices that were explicitly excluded, disabled, or hidden —
+            # never wipe devices whose integration (e.g. MQTT/Zigbee2MQTT) hasn't finished booting yet!
+            if removable_ids:
                 cur.execute("SELECT entity_id FROM devices")
                 existing_ids = {r["entity_id"] for r in cur.fetchall()}
-                for stale_id in existing_ids - active_ids:
+                for stale_id in existing_ids & removable_ids:
                     cur.execute("DELETE FROM devices WHERE entity_id = ?", (stale_id,))
 
             for s in snapshots:

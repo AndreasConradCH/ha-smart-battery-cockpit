@@ -9,7 +9,7 @@ from typing import Any
 from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EVENT_STATE_CHANGED, Platform
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_STATE_CHANGED, Platform
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import (
     area_registry as ar,
@@ -17,7 +17,7 @@ from homeassistant.helpers import (
     entity_registry as er,
 )
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.event import async_track_time_change
+from homeassistant.helpers.event import async_call_later, async_track_time_change
 
 from .const import (
     CONF_EXCLUDE_RECHARGEABLE,
@@ -303,14 +303,25 @@ class SmartBatteryManager:
 
         return snapshots
 
+    def _get_removable_entity_ids(self) -> set[str]:
+        """Return entity_ids that are explicitly excluded, disabled, hidden, or deleted from HA."""
+        ent_reg = er.async_get(self.hass)
+        removable = set(self.excluded_entities)
+        for entity_entry in ent_reg.entities.values():
+            if entity_entry.disabled or entity_entry.hidden_by is not None:
+                removable.add(entity_entry.entity_id)
+        return removable
+
     async def async_run_roundtrip(self, _now: Any = None, *, notify_low: bool = False) -> None:
         """Run daily round-trip snapshot and notify on newly detected jumps & low batteries."""
         snapshots = self._collect_snapshots()
+        removable = self._get_removable_entity_ids()
         jumps = await self.hass.async_add_executor_job(
             self.db.sync_devices_and_roundtrip,
             snapshots,
             self.jump_threshold,
             True,
+            removable,
         )
         for jump in jumps:
             await self.async_send_swap_question(jump)
@@ -568,8 +579,23 @@ class SmartBatteryManager:
                 "mobile_app_notification_action", self._handle_mobile_action
             )
         )
-        # Initial sync on startup
-        await self.async_run_roundtrip()
+        # Run initial sync only after Home Assistant has fully started (so MQTT/Zigbee2MQTT entities are loaded)
+        if self.hass.is_running:
+            await self.async_run_roundtrip()
+        else:
+            @callback
+            def _on_ha_started(_event: Event) -> None:
+                self._unsubs.append(
+                    async_call_later(
+                        self.hass,
+                        15,
+                        lambda _now: self.hass.async_create_task(self.async_run_roundtrip()),
+                    )
+                )
+
+            self._unsubs.append(
+                self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _on_ha_started)
+            )
 
     def stop(self) -> None:
         """Unsubscribe all listeners."""
@@ -603,7 +629,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             frontend_url_path=PANEL_URL_PATH,
             sidebar_title=PANEL_TITLE,
             sidebar_icon=PANEL_ICON,
-            module_url=f"{STATIC_URL_PATH}/smart-battery-cockpit-panel.js?v=1.2.0",
+            module_url=f"{STATIC_URL_PATH}/smart-battery-cockpit-panel.js?v=1.2.1",
             embed_iframe=False,
             require_admin=False,
         )
