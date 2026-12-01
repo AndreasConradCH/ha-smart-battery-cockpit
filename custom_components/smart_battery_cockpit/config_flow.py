@@ -14,15 +14,21 @@ from .const import (
     CONF_EXCLUDE_RECHARGEABLE,
     CONF_EXCLUDED_ENTITIES,
     CONF_JUMP_THRESHOLD,
+    CONF_LOW_BATTERY_THRESHOLD,
+    CONF_NOTIFY_LOW_BATTERY,
     CONF_NOTIFY_SERVICE,
     CONF_ROUNDTRIP_HOUR,
     CONF_SHOW_SIDEBAR,
+    CONF_VOLTAGE_UNIT,
     DEFAULT_EXCLUDE_RECHARGEABLE,
     DEFAULT_EXCLUDED_ENTITIES,
     DEFAULT_JUMP_THRESHOLD,
+    DEFAULT_LOW_BATTERY_THRESHOLD,
+    DEFAULT_NOTIFY_LOW_BATTERY,
     DEFAULT_NOTIFY_SERVICE,
     DEFAULT_ROUNDTRIP_HOUR,
     DEFAULT_SHOW_SIDEBAR,
+    DEFAULT_VOLTAGE_UNIT,
     DOMAIN,
 )
 
@@ -53,6 +59,22 @@ def _build_schema(hass, defaults: dict[str, Any]) -> vol.Schema:
                     options=notify_opts,
                     mode=selector.SelectSelectorMode.DROPDOWN,
                     custom_value=True,
+                )
+            ),
+            vol.Required(
+                CONF_NOTIFY_LOW_BATTERY,
+                default=defaults.get(CONF_NOTIFY_LOW_BATTERY, DEFAULT_NOTIFY_LOW_BATTERY),
+            ): bool,
+            vol.Required(
+                CONF_LOW_BATTERY_THRESHOLD,
+                default=defaults.get(CONF_LOW_BATTERY_THRESHOLD, DEFAULT_LOW_BATTERY_THRESHOLD),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=5,
+                    max=40,
+                    step=5,
+                    unit_of_measurement="%",
+                    mode=selector.NumberSelectorMode.SLIDER,
                 )
             ),
             vol.Required(
@@ -87,9 +109,22 @@ def _build_schema(hass, defaults: dict[str, Any]) -> vol.Schema:
                 default=defaults.get(CONF_EXCLUDED_ENTITIES, DEFAULT_EXCLUDED_ENTITIES),
             ): selector.EntitySelector(
                 selector.EntitySelectorConfig(
-                    domain="sensor",
+                    domain=["sensor", "binary_sensor"],
                     device_class="battery",
                     multiple=True,
+                )
+            ),
+            vol.Required(
+                CONF_VOLTAGE_UNIT,
+                default=defaults.get(CONF_VOLTAGE_UNIT, DEFAULT_VOLTAGE_UNIT),
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[
+                        selector.SelectOptionDict(value="V", label="Volts (e.g. 3.04 V)"),
+                        selector.SelectOptionDict(value="mV", label="Millivolts (e.g. 3035 mV)"),
+                        selector.SelectOptionDict(value="both", label="Both (e.g. 3.04 V (3035 mV))"),
+                    ],
+                    mode=selector.SelectSelectorMode.DROPDOWN,
                 )
             ),
             vol.Required(
@@ -118,6 +153,12 @@ class SmartBatteryCockpitConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 data={},
                 options={
                     CONF_NOTIFY_SERVICE: user_input.get(CONF_NOTIFY_SERVICE, DEFAULT_NOTIFY_SERVICE),
+                    CONF_NOTIFY_LOW_BATTERY: bool(
+                        user_input.get(CONF_NOTIFY_LOW_BATTERY, DEFAULT_NOTIFY_LOW_BATTERY)
+                    ),
+                    CONF_LOW_BATTERY_THRESHOLD: int(
+                        user_input.get(CONF_LOW_BATTERY_THRESHOLD, DEFAULT_LOW_BATTERY_THRESHOLD)
+                    ),
                     CONF_ROUNDTRIP_HOUR: int(user_input.get(CONF_ROUNDTRIP_HOUR, DEFAULT_ROUNDTRIP_HOUR)),
                     CONF_JUMP_THRESHOLD: int(user_input.get(CONF_JUMP_THRESHOLD, DEFAULT_JUMP_THRESHOLD)),
                     CONF_EXCLUDE_RECHARGEABLE: bool(
@@ -126,6 +167,7 @@ class SmartBatteryCockpitConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     CONF_EXCLUDED_ENTITIES: list(
                         user_input.get(CONF_EXCLUDED_ENTITIES, DEFAULT_EXCLUDED_ENTITIES)
                     ),
+                    CONF_VOLTAGE_UNIT: user_input.get(CONF_VOLTAGE_UNIT, DEFAULT_VOLTAGE_UNIT),
                     CONF_SHOW_SIDEBAR: bool(user_input.get(CONF_SHOW_SIDEBAR, DEFAULT_SHOW_SIDEBAR)),
                 },
             )
@@ -156,6 +198,12 @@ class SmartBatteryCockpitOptionsFlow(config_entries.OptionsFlow):
                 title="",
                 data={
                     CONF_NOTIFY_SERVICE: user_input.get(CONF_NOTIFY_SERVICE, DEFAULT_NOTIFY_SERVICE),
+                    CONF_NOTIFY_LOW_BATTERY: bool(
+                        user_input.get(CONF_NOTIFY_LOW_BATTERY, DEFAULT_NOTIFY_LOW_BATTERY)
+                    ),
+                    CONF_LOW_BATTERY_THRESHOLD: int(
+                        user_input.get(CONF_LOW_BATTERY_THRESHOLD, DEFAULT_LOW_BATTERY_THRESHOLD)
+                    ),
                     CONF_ROUNDTRIP_HOUR: int(user_input.get(CONF_ROUNDTRIP_HOUR, DEFAULT_ROUNDTRIP_HOUR)),
                     CONF_JUMP_THRESHOLD: int(user_input.get(CONF_JUMP_THRESHOLD, DEFAULT_JUMP_THRESHOLD)),
                     CONF_EXCLUDE_RECHARGEABLE: bool(
@@ -164,6 +212,7 @@ class SmartBatteryCockpitOptionsFlow(config_entries.OptionsFlow):
                     CONF_EXCLUDED_ENTITIES: list(
                         user_input.get(CONF_EXCLUDED_ENTITIES, DEFAULT_EXCLUDED_ENTITIES)
                     ),
+                    CONF_VOLTAGE_UNIT: user_input.get(CONF_VOLTAGE_UNIT, DEFAULT_VOLTAGE_UNIT),
                     CONF_SHOW_SIDEBAR: bool(user_input.get(CONF_SHOW_SIDEBAR, DEFAULT_SHOW_SIDEBAR)),
                 },
             )

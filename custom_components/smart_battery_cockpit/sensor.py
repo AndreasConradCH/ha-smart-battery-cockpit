@@ -7,6 +7,7 @@ from typing import Any
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -33,6 +34,12 @@ class SmartBatteryCockpitStatusSensor(SensorEntity):
     def __init__(self, manager, entry_id: str) -> None:
         self._manager = manager
         self._attr_unique_id = f"{entry_id}_status"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry_id)},
+            name="Smart Battery Cockpit",
+            manufacturer="Smart Battery Cockpit",
+            model="SQLite Battery Lifecycle Tracker",
+        )
         self._data: dict[str, Any] = {}
 
     async def async_added_to_hass(self) -> None:

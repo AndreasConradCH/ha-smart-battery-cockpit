@@ -5,11 +5,14 @@
         "title": "Smart Battery Cockpit Einrichtung",
         "description": "Konfiguriere deine SQLite-Batterie-Datenbank, die automatische Batteriewechsel-Rückfrage aufs Smartphone und den täglichen Round-Trip.",
         "data": {
-          "notify_service": "Smartphone-Benachrichtigungsdienst (für Wechsel-Rückfragen)",
+          "notify_service": "Smartphone-Benachrichtigungsdienst (für Wechsel- & Batteriewarnungen)",
+          "notify_low_battery": "Tägliche Warnung bei niedrigem Batteriestand senden",
+          "low_battery_threshold": "Warnschwelle für niedrigen Batteriestand (%)",
           "roundtrip_hour": "Uhrzeit für den täglichen Round-Trip (0–23 Uhr)",
           "jump_threshold": "Mindestsprung für Batteriewechsel-Erkennung (%)",
           "exclude_rechargeable": "Handys, Laptops, Tablets & Saugroboter automatisch ausblenden",
           "excluded_entities": "Bestimmte Batterie-Sensoren ausschließen (z. B. Battery-Notes-Duplikate)",
+          "voltage_unit": "Anzeigeeinheit für Spannung",
           "show_sidebar": "Batterie-Cockpit in der Home Assistant Seitenleiste anzeigen"
         }
       }
@@ -24,11 +27,14 @@
         "title": "Smart Battery Cockpit Einstellungen",
         "description": "Passe Benachrichtigungsziel, Round-Trip-Uhrzeit und Sprung-Schwelle an.",
         "data": {
-          "notify_service": "Smartphone-Benachrichtigungsdienst (für Wechsel-Rückfragen)",
+          "notify_service": "Smartphone-Benachrichtigungsdienst (für Wechsel- & Batteriewarnungen)",
+          "notify_low_battery": "Tägliche Warnung bei niedrigem Batteriestand senden",
+          "low_battery_threshold": "Warnschwelle für niedrigen Batteriestand (%)",
           "roundtrip_hour": "Uhrzeit für den täglichen Round-Trip (0–23 Uhr)",
           "jump_threshold": "Mindestsprung für Batteriewechsel-Erkennung (%)",
           "exclude_rechargeable": "Handys, Laptops, Tablets & Saugroboter automatisch ausblenden",
           "excluded_entities": "Bestimmte Batterie-Sensoren ausschließen (z. B. Battery-Notes-Duplikate)",
+          "voltage_unit": "Anzeigeeinheit für Spannung",
           "show_sidebar": "Batterie-Cockpit in der Home Assistant Seitenleiste anzeigen"
         }
       }

@@ -19,27 +19,21 @@ Public feature backlog and release roadmap for **Smart Battery Cockpit**, shaped
 - One-click **`🙈` Exclude** button per device row and **`Excluded`** tab with **`↩️ Restore`** in the Cockpit UI.
 - *(Community feedback by `@rssorensen` & `@MartyBr`)*
 
----
-
-## 🚀 Planned – v1.2.0 (Device Library & Binary Battery Support)
-
-- [ ] **1,600+ Device Battery Type Library**:
-  - Integrate open-source `manufacturer + model` → `battery_type` & `battery_quantity` lookup (covering Aqara, Homematic, Shelly, Sonoff, IKEA, Hue, Tuya, Bosch, etc.) with proper attribution.
-  - Show exact total cell count per battery type in the **Battery Inventory** tab (e.g. `12× CR2032`, `8× AA`, `4× CR2450`).
-- [ ] **Seamless Battery Notes Coexistence**:
-  - Automatically read `battery_type` and `battery_quantity` attributes when Battery Notes is installed.
-  - Smart duplicate handling so original battery sensors and Battery Notes `*_battery_plus` sensors don't clutter the list twice.
-- [ ] **Binary Battery Sensor Support (`device_class: battery`)**:
-  - Fallback support for devices that only expose a `binary_sensor` (`battery_low` / `BATTERIE_LOW`, e.g. **Homematic Classic** & **Homematic-IP**) without a percentage sensor, paired with `OPERATING_VOLTAGE` where available.
-  - *(Requested by `@MartyBr`)*
+### v1.2.0 – HA Theme Support, Editable Battery Types, Homematic Binary Sensors & Low-Battery Alerts
+- **Native Home Assistant Theme Support**: Automatically follows Light Mode, Dark Mode, and custom HA themes via native HA CSS variables (`@mbutler`).
+- **Editable Battery Types in Cockpit UI**: Click any device's battery type badge to pick from presets (`CR2032`, `CR2450`, `AA`, `AAA`, `C`, `D`, `9V`, `Li-Ion`) or enter a custom type, persisted in SQLite (`@santiniuk`).
+- **Homematic Classic / Homematic-IP Binary Battery Support**: Fallback discovery for `binary_sensor` (`device_class: battery`, e.g. `LOWBAT`) paired with `operating_voltage`, rendered with `✅ OK` / `🪫 LOW` badges (`@MartyBr`).
+- **Daily Low-Battery Summary Notifications**: Configurable low-battery threshold (`5–40%`) with optional daily push + persistent alert via your configured `notify_service` (`@santiniuk`).
+- **Selectable Voltage Display Unit**: Choose `V`, `mV`, or `Both` in Integration Options — cleanly formatted without wrapping (`@santiniuk`).
+- **Auto-Skip `life360` Phones & Battery Notes Attribute Pickup**: Reads `battery_type` / `battery_quantity` from Battery Notes automatically.
+- **Glitch-Filter Hardening & Clean Sensor Naming**: Applied the 3-day SQLite baseline glitch-filter to round-trips as well and added proper `DeviceInfo` to the status sensor.
 
 ---
 
-## 💡 Backlog / Ideas (v1.3.0+)
+## 🚀 Planned – v1.3.0
 
-- [ ] **Sticky Header & Collapsible Stats Layout**: Fixed header/KPI bar with independently scrollable device table (matching Winti43 Cockpit UX).
-- [ ] **Manual Battery Type Override in UI**: Click any device's battery type badge to override or customize it directly in SQLite.
-- [ ] **CSV / JSON Export**: One-click export of swap logbook & battery inventory for backup or shopping lists.
-- [ ] **Custom Low-Battery & Anomaly Thresholds** in Options Flow.
+- [ ] **1,600+ Device Battery Type Auto-Lookup Library**: Built-in `manufacturer + model` → `battery_type` & `battery_quantity` lookup with exact total cell counts in the Battery Inventory tab.
+- [ ] **Sticky Header & Collapsible Stats Layout**: Fixed header/KPI bar with independently scrollable device table.
+- [ ] **CSV / JSON Export**: One-click export of swap logbook & battery inventory.
 - [ ] **Multi-Language UI** (auto-detect HA frontend language: EN / DE / NL / FR).
 - [ ] **Official HACS Default Repository Submission** (PR to `hacs/default`).

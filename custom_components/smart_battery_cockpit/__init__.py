@@ -23,17 +23,23 @@ from .const import (
     CONF_EXCLUDE_RECHARGEABLE,
     CONF_EXCLUDED_ENTITIES,
     CONF_JUMP_THRESHOLD,
+    CONF_LOW_BATTERY_THRESHOLD,
+    CONF_NOTIFY_LOW_BATTERY,
     CONF_NOTIFY_SERVICE,
     CONF_ROUNDTRIP_HOUR,
     CONF_SHOW_SIDEBAR,
+    CONF_VOLTAGE_UNIT,
     DB_FILENAME,
     DEFAULT_EXCLUDE_RECHARGEABLE,
     DEFAULT_EXCLUDED_ENTITIES,
     DEFAULT_JUMP_THRESHOLD,
+    DEFAULT_LOW_BATTERY_THRESHOLD,
     DEFAULT_MIN_NEW_LEVEL,
+    DEFAULT_NOTIFY_LOW_BATTERY,
     DEFAULT_NOTIFY_SERVICE,
     DEFAULT_ROUNDTRIP_HOUR,
     DEFAULT_SHOW_SIDEBAR,
+    DEFAULT_VOLTAGE_UNIT,
     DOMAIN,
     PANEL_ICON,
     PANEL_TITLE,
@@ -86,6 +92,22 @@ class SmartBatteryManager:
     def excluded_entities(self) -> set[str]:
         return set(self.entry.options.get(CONF_EXCLUDED_ENTITIES, DEFAULT_EXCLUDED_ENTITIES))
 
+    @property
+    def low_battery_threshold(self) -> float:
+        return float(
+            self.entry.options.get(CONF_LOW_BATTERY_THRESHOLD, DEFAULT_LOW_BATTERY_THRESHOLD)
+        )
+
+    @property
+    def notify_low_battery(self) -> bool:
+        return bool(
+            self.entry.options.get(CONF_NOTIFY_LOW_BATTERY, DEFAULT_NOTIFY_LOW_BATTERY)
+        )
+
+    @property
+    def voltage_unit(self) -> str:
+        return str(self.entry.options.get(CONF_VOLTAGE_UNIT, DEFAULT_VOLTAGE_UNIT))
+
     def _collect_snapshots(self) -> list[dict[str, Any]]:
         """Collect all battery percentage sensors and matching voltage/area/device metadata."""
         ent_reg = er.async_get(self.hass)
@@ -108,6 +130,7 @@ class SmartBatteryManager:
                 type_by_dev[entity_entry.device_id] = eid
 
         excluded = self.excluded_entities
+        seen_device_ids: set[str] = set()
         snapshots: list[dict[str, Any]] = []
         for state in self.hass.states.async_all("sensor"):
             eid = state.entity_id
@@ -127,6 +150,8 @@ class SmartBatteryManager:
             if e_entry and (e_entry.disabled or e_entry.hidden_by is not None):
                 continue
             dev_id = e_entry.device_id if e_entry else None
+            if dev_id:
+                seen_device_ids.add(dev_id)
             dev = dev_reg.async_get(dev_id) if dev_id else None
             platform = e_entry.platform if e_entry else ""
 
@@ -163,12 +188,18 @@ class SmartBatteryManager:
                     if v_raw is not None:
                         volt_mv = v_raw * 1000.0 if v_unit == "V" else v_raw
 
+            # Pick up explicit battery type from Battery Notes attributes or sibling battery_type sensor
             explicit_type = None
-            type_eid = type_by_dev.get(dev_id) if dev_id else None
-            if type_eid:
-                t_state = self.hass.states.get(type_eid)
-                if t_state:
-                    explicit_type = t_state.state
+            bn_type = attrs.get("battery_type")
+            bn_qty = attrs.get("battery_quantity")
+            if bn_type and str(bn_type) not in ("unknown", "unavailable", "None", ""):
+                explicit_type = f"{bn_qty}× {bn_type}" if bn_qty else str(bn_type)
+            else:
+                type_eid = type_by_dev.get(dev_id) if dev_id else None
+                if type_eid:
+                    t_state = self.hass.states.get(type_eid)
+                    if t_state:
+                        explicit_type = t_state.state
 
             btype = infer_battery_type(eid, model, mfg, explicit_type)
             pct = parse_float(state.state)
@@ -184,13 +215,96 @@ class SmartBatteryManager:
                     "voltage_entity_id": volt_eid,
                     "battery_pct": pct,
                     "voltage_mv": volt_mv,
+                    "is_binary": False,
+                }
+            )
+
+        # Fallback: binary_sensor (device_class == "battery", e.g. Homematic Classic LOWBAT)
+        # Only included when the device does not already have a percentage battery sensor.
+        for state in self.hass.states.async_all("binary_sensor"):
+            eid = state.entity_id
+            if eid in excluded:
+                continue
+            attrs = state.attributes
+            if attrs.get("device_class") != "battery":
+                continue
+
+            e_entry = ent_reg.async_get(eid)
+            if e_entry and (e_entry.disabled or e_entry.hidden_by is not None):
+                continue
+            dev_id = e_entry.device_id if e_entry else None
+            if dev_id and dev_id in seen_device_ids:
+                continue
+            dev = dev_reg.async_get(dev_id) if dev_id else None
+            platform = e_entry.platform if e_entry else ""
+
+            raw_fn = attrs.get("friendly_name", eid)
+            clean_fn = (
+                raw_fn.replace(" Battery", "")
+                .replace(" Batterie", "")
+                .replace(" battery", "")
+                .replace(" batterie", "")
+                .strip()
+            )
+            dev_name = (dev.name_by_user or dev.name) if dev else clean_fn
+            mfg = (dev.manufacturer or "") if dev else ""
+            model = (dev.model or attrs.get("model") or "") if dev else str(attrs.get("model") or "")
+
+            if self.exclude_rechargeable and is_rechargeable_device(
+                eid, dev_name, mfg, model, platform
+            ):
+                continue
+
+            area_id = (e_entry.area_id if e_entry else None) or (
+                dev.area_id if dev else None
+            )
+            area = area_reg.async_get_area(area_id) if area_id else None
+            room = area.name if area else "Home"
+
+            volt_eid = volt_by_dev.get(dev_id) if dev_id else None
+            volt_mv = None
+            if volt_eid:
+                v_state = self.hass.states.get(volt_eid)
+                if v_state:
+                    v_raw = parse_float(v_state.state)
+                    v_unit = v_state.attributes.get("unit_of_measurement", "mV")
+                    if v_raw is not None:
+                        volt_mv = v_raw * 1000.0 if v_unit == "V" else v_raw
+
+            explicit_type = None
+            type_eid = type_by_dev.get(dev_id) if dev_id else None
+            if type_eid:
+                t_state = self.hass.states.get(type_eid)
+                if t_state:
+                    explicit_type = t_state.state
+
+            btype = infer_battery_type(eid, model, mfg, explicit_type)
+            if state.state == "on":
+                pct = 10.0  # Low battery
+            elif state.state == "off":
+                pct = 100.0  # Normal / OK
+            else:
+                pct = None
+
+            snapshots.append(
+                {
+                    "entity_id": eid,
+                    "friendly_name": dev_name,
+                    "room": room,
+                    "manufacturer": mfg,
+                    "model": model,
+                    "battery_type": btype,
+                    "voltage_entity_id": volt_eid,
+                    "battery_pct": pct,
+                    "voltage_mv": volt_mv,
+                    "is_binary": True,
                 }
             )
 
         return snapshots
 
-    async def async_run_roundtrip(self, _now: Any = None) -> None:
-        """Run daily round-trip snapshot and notify on newly detected jumps."""
+    async def async_run_roundtrip(self, _now: Any = None, *, notify_low: bool = False) -> None:
+        """Run daily round-trip snapshot and notify on newly detected jumps & low batteries."""
         snapshots = self._collect_snapshots()
         jumps = await self.hass.async_add_executor_job(
             self.db.sync_devices_and_roundtrip,
@@ -200,13 +314,78 @@ class SmartBatteryManager:
         )
         for jump in jumps:
             await self.async_send_swap_question(jump)
+        if notify_low and self.notify_low_battery:
+            await self.async_send_low_battery_alert()
         async_dispatcher_send(self.hass, SIGNAL_DATA_UPDATED)
 
+    async def _async_scheduled_roundtrip(self, _now: Any = None) -> None:
+        """Daily scheduled round-trip callback (includes low-battery summary notification)."""
+        await self.async_run_roundtrip(_now, notify_low=True)
+
+    async def async_send_low_battery_alert(self) -> None:
+        """Send a consolidated low-battery alert for all devices at or below the threshold."""
+        data = await self.async_get_data()
+        low = [
+            d
+            for d in data.get("devices", [])
+            if d.get("last_level") is not None
+            and d["last_level"] <= self.low_battery_threshold
+        ]
+        if not low:
+            return
+
+        lines = []
+        for d in low[:12]:
+            lvl_str = "LOW" if d.get("is_binary") else f"{round(d['last_level'])}%"
+            lines.append(f"- {d['friendly_name']} ({lvl_str}, {d.get('battery_type', 'Battery')})")
+        if len(low) > 12:
+            lines.append(f"... and {len(low) - 12} more")
+        title = f"🪫 {len(low)} Low Battery Alert{'s' if len(low) > 1 else ''}"
+        summary_text = "\n".join(lines)
+
+        await self.hass.services.async_call(
+            "persistent_notification",
+            "create",
+            {
+                "notification_id": "sbc_low_battery_summary",
+                "title": title,
+                "message": f"{summary_text}\n\nOpen **[Battery Cockpit](/{PANEL_URL_PATH})** for details.",
+            },
+            blocking=False,
+        )
+
+        if self.notify_service and "." in self.notify_service:
+            domain, service = self.notify_service.split(".", 1)
+            try:
+                await self.hass.services.async_call(
+                    domain,
+                    service,
+                    {
+                        "title": title,
+                        "message": summary_text,
+                        "data": {"tag": "sbc_low_battery_summary"},
+                    },
+                    blocking=False,
+                )
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("Could not send low-battery alert via %s: %s", self.notify_service, err)
+
     async def async_get_data(self) -> dict[str, Any]:
-        """Return full dashboard data from SQLite, including excluded entities list."""
-        data = await self.hass.async_add_executor_job(self.db.get_dashboard_data)
+        """Return full dashboard data from SQLite, including options metadata."""
+        data = await self.hass.async_add_executor_job(
+            self.db.get_dashboard_data, self.low_battery_threshold
+        )
         data["excluded_entities"] = sorted(self.excluded_entities)
+        data["voltage_unit"] = self.voltage_unit
+        data["low_battery_threshold"] = self.low_battery_threshold
         return data
+
+    async def async_set_battery_type(self, entity_id: str, battery_type: str) -> None:
+        """Save a custom battery type override for a device."""
+        await self.hass.async_add_executor_job(
+            self.db.set_custom_battery_type, entity_id, battery_type
+        )
+        async_dispatcher_send(self.hass, SIGNAL_DATA_UPDATED)
 
     async def async_exclude_entity(self, entity_id: str) -> None:
         """Add an entity_id to excluded_entities in entry options and resync SQLite."""
@@ -375,7 +554,7 @@ class SmartBatteryManager:
         self._unsubs.append(
             async_track_time_change(
                 self.hass,
-                self.async_run_roundtrip,
+                self._async_scheduled_roundtrip,
                 hour=self.roundtrip_hour,
                 minute=0,
                 second=0,
@@ -424,7 +603,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             frontend_url_path=PANEL_URL_PATH,
             sidebar_title=PANEL_TITLE,
             sidebar_icon=PANEL_ICON,
-            module_url=f"{STATIC_URL_PATH}/smart-battery-cockpit-panel.js?v=1.1.0",
+            module_url=f"{STATIC_URL_PATH}/smart-battery-cockpit-panel.js?v=1.2.0",
             embed_iframe=False,
             require_admin=False,
         )

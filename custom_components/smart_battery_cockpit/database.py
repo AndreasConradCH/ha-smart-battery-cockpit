@@ -28,7 +28,7 @@ def is_rechargeable_device(
     platform: str,
 ) -> bool:
     """Heuristically identify smartphones, tablets, laptops, and robot vacuums."""
-    if platform in ("mobile_app", "hass_agent", "roborock", "dreame_vacuum"):
+    if platform in ("mobile_app", "hass_agent", "roborock", "dreame_vacuum", "life360"):
         return True
     haystack = f"{entity_id} {friendly_name} {manufacturer} {model}".lower()
     return any(kw in haystack for kw in RECHARGEABLE_MODEL_KEYWORDS)
@@ -104,9 +104,20 @@ class BatteryDatabase:
                     swap_count INTEGER DEFAULT 0,
                     pending_swap_from REAL,
                     pending_swap_to REAL,
-                    pending_swap_at TEXT
+                    pending_swap_at TEXT,
+                    custom_battery_type TEXT,
+                    is_binary INTEGER DEFAULT 0
                 )
             """)
+            # Seamless migration for existing v1.0/v1.1 SQLite databases
+            for col_sql in (
+                "ALTER TABLE devices ADD COLUMN custom_battery_type TEXT",
+                "ALTER TABLE devices ADD COLUMN is_binary INTEGER DEFAULT 0",
+            ):
+                try:
+                    cur.execute(col_sql)
+                except sqlite3.OperationalError:
+                    pass
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS daily_roundtrip (
                     date TEXT,
@@ -173,8 +184,9 @@ class BatteryDatabase:
                         """
                         INSERT INTO devices (
                             entity_id, friendly_name, room, manufacturer, model,
-                            battery_type, voltage_entity_id, last_level, last_voltage_mv, last_updated
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            battery_type, voltage_entity_id, last_level, last_voltage_mv,
+                            last_updated, is_binary
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             eid,
@@ -187,6 +199,7 @@ class BatteryDatabase:
                             pct,
                             volt_mv,
                             now_iso,
+                            1 if s.get("is_binary") else 0,
                         ),
                     )
                     last_replaced_at = None
@@ -195,11 +208,22 @@ class BatteryDatabase:
                     last_replaced_at = row["last_replaced_at"]
                     pending_to = row["pending_swap_to"]
 
+                    # Apply 3-day SQLite baseline glitch-filter during round-trips as well
+                    cur.execute(
+                        "SELECT battery_pct FROM daily_roundtrip WHERE entity_id = ? ORDER BY date DESC LIMIT 3",
+                        (eid,),
+                    )
+                    recent_days = [
+                        r["battery_pct"] for r in cur.fetchall() if r["battery_pct"] is not None
+                    ]
+                    recent_baseline = max(recent_days) if recent_days else prev_level
+
                     if (
                         detect_jumps
                         and pct is not None
                         and prev_level is not None
                         and prev_level < DEFAULT_BASELINE_GLITCH_THRESHOLD
+                        and (recent_baseline is None or recent_baseline < DEFAULT_BASELINE_GLITCH_THRESHOLD)
                         and (pct - prev_level) >= jump_threshold
                         and pct >= 80.0
                         and pending_to is None
@@ -226,10 +250,12 @@ class BatteryDatabase:
                         """
                         UPDATE devices
                         SET friendly_name = ?, room = ?, manufacturer = ?, model = ?,
-                            battery_type = ?, voltage_entity_id = ?,
+                            battery_type = COALESCE(custom_battery_type, ?),
+                            voltage_entity_id = ?,
                             last_level = COALESCE(?, last_level),
                             last_voltage_mv = COALESCE(?, last_voltage_mv),
-                            last_updated = ?
+                            last_updated = ?,
+                            is_binary = ?
                         WHERE entity_id = ?
                         """,
                         (
@@ -242,6 +268,7 @@ class BatteryDatabase:
                             pct,
                             volt_mv,
                             now_iso,
+                            1 if s.get("is_binary") else 0,
                             eid,
                         ),
                     )
@@ -455,7 +482,25 @@ class BatteryDatabase:
             conn.commit()
             return True
 
-    def get_dashboard_data(self) -> dict[str, Any]:
+    def set_custom_battery_type(self, entity_id: str, battery_type: str) -> bool:
+        """Persist a user-defined battery type override (or clear it if empty)."""
+        clean = (battery_type or "").strip()
+        with self._connect() as conn:
+            cur = conn.cursor()
+            if clean:
+                cur.execute(
+                    "UPDATE devices SET custom_battery_type = ?, battery_type = ? WHERE entity_id = ?",
+                    (clean, clean, entity_id),
+                )
+            else:
+                cur.execute(
+                    "UPDATE devices SET custom_battery_type = NULL WHERE entity_id = ?",
+                    (entity_id,),
+                )
+            conn.commit()
+            return True
+
+    def get_dashboard_data(self, low_threshold: float = 20.0) -> dict[str, Any]:
         """Return full JSON-serializable payload for WebSocket API and status sensor."""
         with self._connect() as conn:
             cur = conn.cursor()
@@ -524,7 +569,7 @@ class BatteryDatabase:
 
         pending = [d for d in devices if d.get("pending_swap_to") is not None]
         low_devices = [
-            d for d in devices if d.get("last_level") is not None and d["last_level"] <= 20.0
+            d for d in devices if d.get("last_level") is not None and d["last_level"] <= low_threshold
         ]
 
         anomalies = []
@@ -546,7 +591,7 @@ class BatteryDatabase:
             if bt not in type_counts:
                 type_counts[bt] = {"total": 0, "low": 0}
             type_counts[bt]["total"] += 1
-            if d.get("last_level") is not None and d["last_level"] <= 20.0:
+            if d.get("last_level") is not None and d["last_level"] <= low_threshold:
                 type_counts[bt]["low"] += 1
 
         now_str = datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S")

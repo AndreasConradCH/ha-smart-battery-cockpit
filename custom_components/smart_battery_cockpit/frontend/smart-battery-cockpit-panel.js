@@ -127,15 +127,49 @@ class SmartBatteryCockpitPanel extends HTMLElement {
     }
   }
 
+  async _setBatteryType(entityId, batteryType) {
+    if (!this._hass) return;
+    try {
+      this._data = await this._hass.callWS({
+        type: "smart_battery_cockpit/set_battery_type",
+        entity_id: entityId,
+        battery_type: batteryType,
+      });
+      this._updateUI();
+      this._showToast(`🔋 Updated battery type to "${batteryType || "Auto"}"!`, "#16a34a");
+    } catch (err) {
+      this._showToast("Error updating battery type: " + (err.message || err), "#dc2626");
+    }
+  }
+
+  _openTypeModal(entityId) {
+    const dev = this._data?.devices?.find((x) => x.entity_id === entityId);
+    if (!dev) return;
+    const sr = this.shadowRoot;
+    this._editingTypeEntityId = entityId;
+    sr.getElementById("typeModalTitle").textContent = `🔋 Battery Type – ${dev.friendly_name}`;
+    sr.getElementById("typeModalInput").value = dev.battery_type || "";
+    sr.getElementById("typeModal").classList.add("open");
+    setTimeout(() => sr.getElementById("typeModalInput").focus(), 40);
+  }
+
+  _formatVoltage(mv) {
+    if (!mv) return "-";
+    const unit = this._data?.voltage_unit || "V";
+    if (unit === "mV") return `${Math.round(mv)} mV`;
+    if (unit === "both") return `${(mv / 1000).toFixed(2)} V (${Math.round(mv)} mV)`;
+    return `${(mv / 1000).toFixed(2)} V`;
+  }
+
   _renderShell() {
     this.shadowRoot.innerHTML = `
       <style>
         :host {
           display: block;
           min-height: 100vh;
-          background: #0f172a;
-          color: #f8fafc;
-          font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+          background: var(--primary-background-color, #0f172a);
+          color: var(--primary-text-color, #f8fafc);
+          font-family: var(--paper-font-body1_-_font-family, 'Segoe UI', system-ui, -apple-system, sans-serif);
           padding: 20px;
           box-sizing: border-box;
         }
@@ -144,65 +178,72 @@ class SmartBatteryCockpitPanel extends HTMLElement {
         header {
           display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px;
           padding: 20px 24px;
-          background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
-          border: 1px solid #334155; border-radius: 16px; margin-bottom: 20px;
+          background: var(--card-background-color, #1e293b);
+          border: 1px solid var(--divider-color, #334155); border-radius: 16px; margin-bottom: 20px;
+          box-shadow: var(--ha-card-box-shadow, 0 4px 14px rgba(0,0,0,0.08));
         }
         header h1 { margin: 0; font-size: 1.45rem; }
-        .sub { color: #94a3b8; font-size: 0.88rem; margin-top: 4px; }
+        .sub { color: var(--secondary-text-color, #94a3b8); font-size: 0.88rem; margin-top: 4px; }
         .btn {
           display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px;
-          border-radius: 10px; border: 1px solid #334155; background: #1e293b; color: #f8fafc;
+          border-radius: 10px; border: 1px solid var(--divider-color, #334155);
+          background: var(--secondary-background-color, #1e293b); color: var(--primary-text-color, #f8fafc);
           font-weight: 600; font-size: 0.86rem; cursor: pointer;
         }
-        .btn:hover { background: #263449; border-color: #38bdf8; }
-        .btn-primary { background: #0284c7; border-color: #38bdf8; }
-        .btn-success { background: #16a34a; border-color: #22c55e; }
-        .btn-danger { background: #dc2626; border-color: #ef4444; }
+        .btn:hover { border-color: var(--primary-color, #38bdf8); filter: brightness(1.06); }
+        .btn-primary { background: var(--primary-color, #0284c7); border-color: var(--primary-color, #38bdf8); color: #fff; }
+        .btn-success { background: #16a34a; border-color: #22c55e; color: #fff; }
+        .btn-danger { background: #dc2626; border-color: #ef4444; color: #fff; }
         .btn-sm { padding: 5px 10px; font-size: 0.78rem; border-radius: 8px; }
         .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 18px; }
-        .kpi-card { background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 16px 20px; }
-        .kpi-label { color: #94a3b8; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; }
+        .kpi-card { background: var(--card-background-color, #1e293b); border: 1px solid var(--divider-color, #334155); border-radius: 14px; padding: 16px 20px; }
+        .kpi-label { color: var(--secondary-text-color, #94a3b8); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; }
         .kpi-val { font-size: 1.85rem; font-weight: 700; margin-top: 4px; }
-        .kpi-sub { font-size: 0.8rem; color: #94a3b8; margin-top: 4px; }
+        .kpi-sub { font-size: 0.8rem; color: var(--secondary-text-color, #94a3b8); margin-top: 4px; }
         .banner { background: rgba(245,158,11,0.12); border: 1px solid #f59e0b; border-radius: 14px; padding: 16px 20px; margin-bottom: 18px; display: none; }
         .banner-red { background: rgba(239,68,68,0.12); border-color: #ef4444; }
         .banner h3 { margin: 0 0 10px 0; font-size: 1rem; }
-        .pending-item { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; background: rgba(15,23,42,0.6); border-radius: 10px; margin-top: 8px; }
+        .pending-item { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; background: var(--secondary-background-color, rgba(15,23,42,0.4)); border-radius: 10px; margin-top: 8px; }
         .toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
         .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
-        .tab { padding: 8px 16px; border-radius: 10px; background: #1e293b; border: 1px solid #334155; color: #94a3b8; cursor: pointer; font-weight: 600; font-size: 0.88rem; }
-        .tab.active { background: #38bdf8; color: #0f172a; border-color: #38bdf8; }
+        .tab { padding: 8px 16px; border-radius: 10px; background: var(--card-background-color, #1e293b); border: 1px solid var(--divider-color, #334155); color: var(--secondary-text-color, #94a3b8); cursor: pointer; font-weight: 600; font-size: 0.88rem; }
+        .tab.active { background: var(--primary-color, #38bdf8); color: #fff; border-color: var(--primary-color, #38bdf8); }
         .filters { display: flex; gap: 10px; flex-wrap: wrap; }
-        input, select { background: #1e293b; border: 1px solid #334155; color: #f8fafc; padding: 8px 12px; border-radius: 10px; font-size: 0.86rem; }
-        .table-wrap { background: #1e293b; border: 1px solid #334155; border-radius: 16px; overflow-x: auto; margin-bottom: 24px; }
+        input, select { background: var(--card-background-color, #1e293b); border: 1px solid var(--divider-color, #334155); color: var(--primary-text-color, #f8fafc); padding: 8px 12px; border-radius: 10px; font-size: 0.86rem; }
+        .table-wrap { background: var(--card-background-color, #1e293b); border: 1px solid var(--divider-color, #334155); border-radius: 16px; overflow-x: auto; margin-bottom: 24px; }
         table { width: 100%; border-collapse: collapse; text-align: left; }
-        th, td { padding: 12px 14px; border-bottom: 1px solid #334155; font-size: 0.88rem; }
-        th { background: rgba(15,23,42,0.5); color: #94a3b8; font-weight: 600; font-size: 0.78rem; text-transform: uppercase; }
-        tr:hover td { background: rgba(255,255,255,0.02); }
-        .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 0.76rem; font-weight: 600; background: rgba(56,189,248,0.15); color: #38bdf8; }
-        .badge-room { background: rgba(168,85,247,0.15); color: #c084fc; }
+        th, td { padding: 12px 14px; border-bottom: 1px solid var(--divider-color, #334155); font-size: 0.88rem; }
+        th { background: var(--secondary-background-color, rgba(15,23,42,0.5)); color: var(--secondary-text-color, #94a3b8); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; }
+        tr:hover td { background: rgba(56,189,248,0.06); }
+        .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 0.76rem; font-weight: 600; background: rgba(2,132,199,0.16); color: var(--primary-color, #38bdf8); white-space: nowrap; }
+        .badge-editable { cursor: pointer; border: 1px dashed rgba(56,189,248,0.45); }
+        .badge-editable:hover { background: rgba(2,132,199,0.28); }
+        .badge-room { background: rgba(168,85,247,0.15); color: #a855f7; }
+        .badge-bin-ok { background: rgba(34,197,94,0.16); color: #16a34a; }
+        .badge-bin-low { background: rgba(239,68,68,0.18); color: #dc2626; }
         .pct-bar-wrap { display: flex; align-items: center; gap: 10px; min-width: 125px; }
-        .pct-bar { flex: 1; height: 8px; background: #0f172a; border-radius: 999px; overflow: hidden; }
+        .pct-bar { flex: 1; height: 8px; background: var(--divider-color, #0f172a); border-radius: 999px; overflow: hidden; }
         .pct-fill { height: 100%; border-radius: 999px; }
         .spark-clickable { cursor: pointer; padding: 4px 8px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; }
         .spark-clickable:hover { background: rgba(56,189,248,0.16); }
         .spark { display: inline-flex; align-items: flex-end; gap: 2px; height: 22px; }
         .spark-bar { width: 5px; border-radius: 2px 2px 0 0; opacity: 0.88; }
         .type-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
-        .type-card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; }
-        .modal-backdrop { position: fixed; inset: 0; background: rgba(2,6,23,0.78); backdrop-filter: blur(5px); display: none; align-items: center; justify-content: center; padding: 20px; z-index: 1000; }
+        .type-card { background: var(--card-background-color, #1e293b); border: 1px solid var(--divider-color, #334155); border-radius: 12px; padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; }
+        .modal-backdrop { position: fixed; inset: 0; background: rgba(2,6,23,0.68); backdrop-filter: blur(5px); display: none; align-items: center; justify-content: center; padding: 20px; z-index: 1000; }
         .modal-backdrop.open { display: flex; }
-        .modal-box { background: #1e293b; border: 1px solid #334155; border-radius: 18px; width: 100%; max-width: 860px; padding: 24px; box-shadow: 0 25px 60px rgba(0,0,0,0.6); }
+        .modal-box { background: var(--card-background-color, #1e293b); color: var(--primary-text-color, #f8fafc); border: 1px solid var(--divider-color, #334155); border-radius: 18px; width: 100%; max-width: 860px; padding: 24px; box-shadow: 0 25px 60px rgba(0,0,0,0.45); }
         .modal-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
         .modal-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 18px; }
-        .modal-kpi { background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 10px 14px; }
-        .modal-kpi .lbl { font-size: 0.74rem; color: #94a3b8; text-transform: uppercase; }
+        .modal-kpi { background: var(--secondary-background-color, #0f172a); border: 1px solid var(--divider-color, #334155); border-radius: 10px; padding: 10px 14px; }
+        .modal-kpi .lbl { font-size: 0.74rem; color: var(--secondary-text-color, #94a3b8); text-transform: uppercase; }
         .modal-kpi .val { font-size: 1.2rem; font-weight: 700; margin-top: 2px; }
-        .chart-wrap { background: #0f172a; border: 1px solid #334155; border-radius: 14px; padding: 14px; position: relative; }
-        .chart-tooltip { position: absolute; pointer-events: none; background: rgba(15,23,42,0.96); border: 1px solid #38bdf8; border-radius: 10px; padding: 8px 12px; font-size: 0.82rem; display: none; z-index: 20; white-space: nowrap; }
-        .chart-legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 0.8rem; color: #94a3b8; margin-top: 10px; }
+        .chart-wrap { background: var(--secondary-background-color, #0f172a); border: 1px solid var(--divider-color, #334155); border-radius: 14px; padding: 14px; position: relative; }
+        .chart-tooltip { position: absolute; pointer-events: none; background: var(--card-background-color, rgba(15,23,42,0.96)); color: var(--primary-text-color, #f8fafc); border: 1px solid var(--primary-color, #38bdf8); border-radius: 10px; padding: 8px 12px; font-size: 0.82rem; display: none; z-index: 20; white-space: nowrap; box-shadow: 0 8px 20px rgba(0,0,0,0.3); }
+        .chart-legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 0.8rem; color: var(--secondary-text-color, #94a3b8); margin-top: 10px; }
         .legend-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
-        .toast { position: fixed; bottom: 24px; right: 24px; background: #0284c7; color: #fff; padding: 12px 20px; border-radius: 12px; font-weight: 600; display: none; z-index: 1200; }
+        .preset-grid { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
+        .toast { position: fixed; bottom: 24px; right: 24px; background: var(--primary-color, #0284c7); color: #fff; padding: 12px 20px; border-radius: 12px; font-weight: 600; display: none; z-index: 1200; }
       </style>
 
       <div class="container">
@@ -285,6 +326,35 @@ class SmartBatteryCockpitPanel extends HTMLElement {
         </div>
       </div>
 
+      <div class="modal-backdrop" id="typeModal">
+        <div class="modal-box" style="max-width:480px;">
+          <div class="modal-header">
+            <h2 id="typeModalTitle" style="margin:0;font-size:1.15rem;">🔋 Edit Battery Type</h2>
+            <button class="btn btn-sm" id="btnCloseTypeModal">✕</button>
+          </div>
+          <div class="sub">Pick a preset or enter a custom battery type (e.g. <code>2× AA</code>, <code>1× CR2032</code>):</div>
+          <div class="preset-grid" id="typePresets">
+            <button class="btn btn-sm" data-preset="1× CR2032">1× CR2032</button>
+            <button class="btn btn-sm" data-preset="1× CR2450">1× CR2450</button>
+            <button class="btn btn-sm" data-preset="2× CR2450">2× CR2450</button>
+            <button class="btn btn-sm" data-preset="1× AA">1× AA</button>
+            <button class="btn btn-sm" data-preset="2× AA">2× AA</button>
+            <button class="btn btn-sm" data-preset="4× AA">4× AA</button>
+            <button class="btn btn-sm" data-preset="2× AAA">2× AAA</button>
+            <button class="btn btn-sm" data-preset="3× AAA">3× AAA</button>
+            <button class="btn btn-sm" data-preset="2× C">2× C</button>
+            <button class="btn btn-sm" data-preset="2× D">2× D</button>
+            <button class="btn btn-sm" data-preset="1× 9V">1× 9V</button>
+            <button class="btn btn-sm" data-preset="1× CR123A">1× CR123A</button>
+            <button class="btn btn-sm" data-preset="Li-Ion / USB-C">Li-Ion / USB-C</button>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <input type="text" id="typeModalInput" style="flex:1;" placeholder="Custom battery type..." />
+            <button class="btn btn-primary" id="btnSaveType">💾 Save</button>
+          </div>
+        </div>
+      </div>
+
       <div class="toast" id="toast"></div>
     `;
 
@@ -294,6 +364,22 @@ class SmartBatteryCockpitPanel extends HTMLElement {
     sr.getElementById("btnCloseModal").addEventListener("click", () => sr.getElementById("chartModal").classList.remove("open"));
     sr.getElementById("chartModal").addEventListener("click", (e) => {
       if (e.target.id === "chartModal") sr.getElementById("chartModal").classList.remove("open");
+    });
+    sr.getElementById("btnCloseTypeModal").addEventListener("click", () => sr.getElementById("typeModal").classList.remove("open"));
+    sr.getElementById("typeModal").addEventListener("click", (e) => {
+      if (e.target.id === "typeModal") sr.getElementById("typeModal").classList.remove("open");
+    });
+    sr.querySelectorAll("#typePresets [data-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        sr.getElementById("typeModalInput").value = btn.dataset.preset;
+      });
+    });
+    sr.getElementById("btnSaveType").addEventListener("click", () => {
+      if (this._editingTypeEntityId) {
+        const val = sr.getElementById("typeModalInput").value.trim();
+        sr.getElementById("typeModal").classList.remove("open");
+        this._setBatteryType(this._editingTypeEntityId, val);
+      }
     });
     sr.getElementById("searchInput").addEventListener("input", (e) => {
       this._search = e.target.value.toLowerCase();
@@ -452,7 +538,12 @@ class SmartBatteryCockpitPanel extends HTMLElement {
         const pct = d.last_level;
         const c = this._pctColor(pct);
         const pctText = pct !== null && pct !== undefined ? `${Math.round(pct)} %` : "Offline";
-        const voltText = d.last_voltage_mv ? `${(d.last_voltage_mv / 1000).toFixed(2)} V (${Math.round(d.last_voltage_mv)} mV)` : "-";
+        const chargeCellHtml = d.is_binary
+          ? (pct !== null && pct <= 20
+              ? `<span class="badge badge-bin-low">🪫 LOW</span>`
+              : `<span class="badge badge-bin-ok">✅ OK</span>`)
+          : `<div class="pct-bar-wrap"><div class="pct-bar"><div class="pct-fill" style="width:${Math.max(0, Math.min(100, pct || 0))}%;background:${c}"></div></div><strong style="color:${c};min-width:44px;text-align:right">${pctText}</strong></div>`;
+        const voltText = this._formatVoltage(d.last_voltage_mv);
         const avg7 = d.avg_7d_drain || 0;
         const d24 = d.delta_24h || 0;
         const avgColor = avg7 <= -3 ? "#ef4444" : avg7 < 0 ? "#f59e0b" : avg7 > 0 ? "#22c55e" : "#94a3b8";
@@ -486,9 +577,9 @@ class SmartBatteryCockpitPanel extends HTMLElement {
               <div style="font-size:0.74rem;color:#94a3b8">${d.manufacturer || ""} ${d.model || ""} · <code>${d.entity_id}</code></div>
             </td>
             <td><span class="badge badge-room">${d.room || "Home"}</span></td>
-            <td><span class="badge">${d.battery_type || "-"}</span></td>
-            <td><div class="pct-bar-wrap"><div class="pct-bar"><div class="pct-fill" style="width:${Math.max(0, Math.min(100, pct || 0))}%;background:${c}"></div></div><strong style="color:${c};min-width:44px;text-align:right">${pctText}</strong></div></td>
-            <td>${voltText}</td>
+            <td><span class="badge badge-editable" title="Click to edit battery type" data-edit-type="${d.entity_id}">${d.battery_type || "-"} ✎</span></td>
+            <td>${chargeCellHtml}</td>
+            <td style="white-space:nowrap">${voltText}</td>
             <td>${avgHtml}${subTrend}</td>
             <td><div class="spark-clickable" data-chart="${d.entity_id}"><div class="spark">${bars}</div><span>📈</span></div></td>
             <td>${swapHtml}</td>
@@ -507,6 +598,9 @@ class SmartBatteryCockpitPanel extends HTMLElement {
     tbody.querySelectorAll("[data-exclude]").forEach((btn) => {
       const dev = this._data.devices.find((x) => x.entity_id === btn.dataset.exclude);
       btn.addEventListener("click", () => this._excludeEntity(dev.entity_id, dev.friendly_name));
+    });
+    tbody.querySelectorAll("[data-edit-type]").forEach((el) => {
+      el.addEventListener("click", () => this._openTypeModal(el.dataset.editType));
     });
   }
 
