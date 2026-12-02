@@ -504,6 +504,21 @@ class BatteryDatabase:
         """Return full JSON-serializable payload for WebSocket API and status sensor."""
         with self._connect() as conn:
             cur = conn.cursor()
+            # Self-heal last_replaced_at & swap_count from swap_history (e.g. after v1.2.0 startup race)
+            cur.execute(
+                """
+                UPDATE devices
+                SET last_replaced_at = (
+                        SELECT MAX(swapped_at) FROM swap_history WHERE swap_history.entity_id = devices.entity_id
+                    ),
+                    swap_count = (
+                        SELECT COUNT(*) FROM swap_history WHERE swap_history.entity_id = devices.entity_id
+                    )
+                WHERE last_replaced_at IS NULL
+                  AND EXISTS (SELECT 1 FROM swap_history WHERE swap_history.entity_id = devices.entity_id)
+                """
+            )
+            conn.commit()
             cur.execute(
                 "SELECT * FROM devices ORDER BY COALESCE(last_level, 999) ASC, friendly_name ASC"
             )

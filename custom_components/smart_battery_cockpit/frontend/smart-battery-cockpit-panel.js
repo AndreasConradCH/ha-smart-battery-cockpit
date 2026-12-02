@@ -218,7 +218,7 @@ class SmartBatteryCockpitPanel extends HTMLElement {
         .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 0.76rem; font-weight: 600; background: rgba(2,132,199,0.16); color: var(--primary-color, #38bdf8); white-space: nowrap; }
         .badge-editable { cursor: pointer; border: 1px dashed rgba(56,189,248,0.45); }
         .badge-editable:hover { background: rgba(2,132,199,0.28); }
-        .badge-room { background: rgba(168,85,247,0.15); color: #a855f7; }
+        .badge-room { background: rgba(139,92,246,0.16); color: var(--primary-text-color, #f8fafc); border: 1px solid rgba(168,85,247,0.55); }
         .badge-bin-ok { background: rgba(34,197,94,0.16); color: #16a34a; }
         .badge-bin-low { background: rgba(239,68,68,0.18); color: #dc2626; }
         .pct-bar-wrap { display: flex; align-items: center; gap: 10px; min-width: 125px; }

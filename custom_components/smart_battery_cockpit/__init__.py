@@ -629,7 +629,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             frontend_url_path=PANEL_URL_PATH,
             sidebar_title=PANEL_TITLE,
             sidebar_icon=PANEL_ICON,
-            module_url=f"{STATIC_URL_PATH}/smart-battery-cockpit-panel.js?v=1.2.1",
+            module_url=f"{STATIC_URL_PATH}/smart-battery-cockpit-panel.js?v=1.2.2",
             embed_iframe=False,
             require_admin=False,
         )
