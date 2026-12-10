@@ -153,6 +153,40 @@ class SmartBatteryCockpitPanel extends HTMLElement {
     setTimeout(() => sr.getElementById("typeModalInput").focus(), 40);
   }
 
+  async _setCustomName(entityId, customName) {
+    if (!this._hass) return;
+    try {
+      this._data = await this._hass.callWS({
+        type: "smart_battery_cockpit/set_custom_name",
+        entity_id: entityId,
+        custom_name: customName,
+      });
+      this._updateUI();
+      this._showToast(
+        customName ? `✏️ Renamed to "${customName}"!` : `↩️ Restored default Home Assistant name!`,
+        "#16a34a"
+      );
+    } catch (err) {
+      this._showToast("Error renaming device: " + (err.message || err), "#dc2626");
+    }
+  }
+
+  _openNameModal(entityId) {
+    const dev = this._data?.devices?.find((x) => x.entity_id === entityId);
+    if (!dev) return;
+    const sr = this.shadowRoot;
+    this._editingNameEntityId = entityId;
+    sr.getElementById("nameModalTitle").textContent = `✏️ Rename Device`;
+    sr.getElementById("nameModalEntity").textContent = dev.entity_id;
+    sr.getElementById("nameModalInput").value = dev.friendly_name || "";
+    sr.getElementById("nameModal").classList.add("open");
+    setTimeout(() => {
+      const inp = sr.getElementById("nameModalInput");
+      inp.focus();
+      inp.select();
+    }, 40);
+  }
+
   _formatVoltage(mv) {
     if (!mv) return "-";
     const unit = this._data?.voltage_unit || "V";
@@ -218,6 +252,8 @@ class SmartBatteryCockpitPanel extends HTMLElement {
         .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 0.76rem; font-weight: 600; background: rgba(2,132,199,0.16); color: var(--primary-color, #38bdf8); white-space: nowrap; }
         .badge-editable { cursor: pointer; border: 1px dashed rgba(56,189,248,0.45); }
         .badge-editable:hover { background: rgba(2,132,199,0.28); }
+        .name-edit-btn { display: inline-block; margin-left: 6px; padding: 1px 5px; border-radius: 6px; font-size: 0.78rem; color: var(--secondary-text-color, #94a3b8); cursor: pointer; opacity: 0.65; transition: opacity 0.15s, background 0.15s, color 0.15s; }
+        .name-edit-btn:hover { opacity: 1; color: var(--primary-color, #38bdf8); background: rgba(56,189,248,0.16); }
         .badge-room { background: rgba(139,92,246,0.16); color: var(--primary-text-color, #f8fafc); border: 1px solid rgba(168,85,247,0.55); }
         .badge-bin-ok { background: rgba(34,197,94,0.16); color: #16a34a; }
         .badge-bin-low { background: rgba(239,68,68,0.18); color: #dc2626; }
@@ -355,6 +391,23 @@ class SmartBatteryCockpitPanel extends HTMLElement {
         </div>
       </div>
 
+      <div class="modal-backdrop" id="nameModal">
+        <div class="modal-box" style="max-width:460px;">
+          <div class="modal-header">
+            <h2 id="nameModalTitle" style="margin:0;font-size:1.15rem;">✏️ Rename Device</h2>
+            <button class="btn btn-sm" id="btnCloseNameModal">✕</button>
+          </div>
+          <div class="sub" style="margin-bottom:14px;">Set a custom display name for <code id="nameModalEntity"></code> inside Smart Battery Cockpit (does not touch ESPHome or Home Assistant entity IDs):</div>
+          <div style="display:flex;gap:8px;margin-bottom:12px;">
+            <input type="text" id="nameModalInput" style="flex:1;" placeholder="Custom display name..." />
+            <button class="btn btn-primary" id="btnSaveName">💾 Save</button>
+          </div>
+          <div style="display:flex;justify-content:flex-end;">
+            <button class="btn btn-sm" id="btnResetName">↩️ Reset to HA name</button>
+          </div>
+        </div>
+      </div>
+
       <div class="toast" id="toast"></div>
     `;
 
@@ -379,6 +432,27 @@ class SmartBatteryCockpitPanel extends HTMLElement {
         const val = sr.getElementById("typeModalInput").value.trim();
         sr.getElementById("typeModal").classList.remove("open");
         this._setBatteryType(this._editingTypeEntityId, val);
+      }
+    });
+    sr.getElementById("btnCloseNameModal").addEventListener("click", () => sr.getElementById("nameModal").classList.remove("open"));
+    sr.getElementById("nameModal").addEventListener("click", (e) => {
+      if (e.target.id === "nameModal") sr.getElementById("nameModal").classList.remove("open");
+    });
+    const saveNameAction = () => {
+      if (this._editingNameEntityId) {
+        const val = sr.getElementById("nameModalInput").value.trim();
+        sr.getElementById("nameModal").classList.remove("open");
+        this._setCustomName(this._editingNameEntityId, val);
+      }
+    };
+    sr.getElementById("btnSaveName").addEventListener("click", saveNameAction);
+    sr.getElementById("nameModalInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") saveNameAction();
+    });
+    sr.getElementById("btnResetName").addEventListener("click", () => {
+      if (this._editingNameEntityId) {
+        sr.getElementById("nameModal").classList.remove("open");
+        this._setCustomName(this._editingNameEntityId, "");
       }
     });
     sr.getElementById("searchInput").addEventListener("input", (e) => {
@@ -573,7 +647,7 @@ class SmartBatteryCockpitPanel extends HTMLElement {
         return `
           <tr>
             <td style="cursor:pointer" data-chart="${d.entity_id}">
-              <div style="font-weight:600">${d.friendly_name}</div>
+              <div style="font-weight:600">${d.friendly_name}<span class="name-edit-btn" title="Rename display name in Cockpit" data-edit-name="${d.entity_id}">✎</span></div>
               <div style="font-size:0.74rem;color:#94a3b8">${d.manufacturer || ""} ${d.model || ""} · <code>${d.entity_id}</code></div>
             </td>
             <td><span class="badge badge-room">${d.room || "Home"}</span></td>
@@ -601,6 +675,12 @@ class SmartBatteryCockpitPanel extends HTMLElement {
     });
     tbody.querySelectorAll("[data-edit-type]").forEach((el) => {
       el.addEventListener("click", () => this._openTypeModal(el.dataset.editType));
+    });
+    tbody.querySelectorAll("[data-edit-name]").forEach((el) => {
+      el.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        this._openNameModal(el.dataset.editName);
+      });
     });
   }
 

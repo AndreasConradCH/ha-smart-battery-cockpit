@@ -398,6 +398,24 @@ class SmartBatteryManager:
         )
         async_dispatcher_send(self.hass, SIGNAL_DATA_UPDATED)
 
+    async def async_set_custom_name(self, entity_id: str, custom_name: str) -> None:
+        """Save or clear a custom display name override for a device."""
+        fallback_name: str | None = None
+        if not (custom_name or "").strip():
+            # Restore original Home Assistant device/entity name immediately
+            for snap in self._collect_snapshots():
+                if snap["entity_id"] == entity_id:
+                    fallback_name = snap["friendly_name"]
+                    break
+            if not fallback_name:
+                st = self.hass.states.get(entity_id)
+                if st:
+                    fallback_name = st.name
+        await self.hass.async_add_executor_job(
+            self.db.set_custom_name, entity_id, custom_name, fallback_name
+        )
+        async_dispatcher_send(self.hass, SIGNAL_DATA_UPDATED)
+
     async def async_exclude_entity(self, entity_id: str) -> None:
         """Add an entity_id to excluded_entities in entry options and resync SQLite."""
         current = set(self.excluded_entities)
@@ -629,7 +647,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             frontend_url_path=PANEL_URL_PATH,
             sidebar_title=PANEL_TITLE,
             sidebar_icon=PANEL_ICON,
-            module_url=f"{STATIC_URL_PATH}/smart-battery-cockpit-panel.js?v=1.2.2",
+            module_url=f"{STATIC_URL_PATH}/smart-battery-cockpit-panel.js?v=1.3.0",
             embed_iframe=False,
             require_admin=False,
         )

@@ -22,6 +22,7 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_exclude_entity)
     websocket_api.async_register_command(hass, ws_restore_entity)
     websocket_api.async_register_command(hass, ws_set_battery_type)
+    websocket_api.async_register_command(hass, ws_set_custom_name)
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/get_data"})
@@ -172,5 +173,28 @@ async def ws_set_battery_type(
         connection.send_error(msg["id"], "not_ready", "Smart Battery Cockpit is not initialized.")
         return
     await manager.async_set_battery_type(msg["entity_id"], msg["battery_type"])
+    data = await manager.async_get_data()
+    connection.send_result(msg["id"], data)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_custom_name",
+        vol.Required("entity_id"): str,
+        vol.Required("custom_name"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_set_custom_name(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Set or clear a custom display name for a device in SQLite."""
+    manager = hass.data.get(DOMAIN, {}).get("manager")
+    if manager is None:
+        connection.send_error(msg["id"], "not_ready", "Smart Battery Cockpit is not initialized.")
+        return
+    await manager.async_set_custom_name(msg["entity_id"], msg["custom_name"])
     data = await manager.async_get_data()
     connection.send_result(msg["id"], data)

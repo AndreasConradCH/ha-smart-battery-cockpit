@@ -106,12 +106,14 @@ class BatteryDatabase:
                     pending_swap_to REAL,
                     pending_swap_at TEXT,
                     custom_battery_type TEXT,
+                    custom_name TEXT,
                     is_binary INTEGER DEFAULT 0
                 )
             """)
-            # Seamless migration for existing v1.0/v1.1 SQLite databases
+            # Seamless migration for existing v1.0/v1.1/v1.2 SQLite databases
             for col_sql in (
                 "ALTER TABLE devices ADD COLUMN custom_battery_type TEXT",
+                "ALTER TABLE devices ADD COLUMN custom_name TEXT",
                 "ALTER TABLE devices ADD COLUMN is_binary INTEGER DEFAULT 0",
             ):
                 try:
@@ -174,7 +176,7 @@ class BatteryDatabase:
                 volt_mv = s.get("voltage_mv")
 
                 cur.execute(
-                    "SELECT last_level, last_replaced_at, pending_swap_to FROM devices WHERE entity_id = ?",
+                    "SELECT last_level, last_replaced_at, pending_swap_to, custom_name FROM devices WHERE entity_id = ?",
                     (eid,),
                 )
                 row = cur.fetchone()
@@ -239,7 +241,7 @@ class BatteryDatabase:
                         detected_jumps.append(
                             {
                                 "entity_id": eid,
-                                "friendly_name": s["friendly_name"],
+                                "friendly_name": row["custom_name"] or s["friendly_name"],
                                 "battery_type": s["battery_type"],
                                 "old_pct": prev_level,
                                 "new_pct": pct,
@@ -249,7 +251,8 @@ class BatteryDatabase:
                     cur.execute(
                         """
                         UPDATE devices
-                        SET friendly_name = ?, room = ?, manufacturer = ?, model = ?,
+                        SET friendly_name = COALESCE(custom_name, ?),
+                            room = ?, manufacturer = ?, model = ?,
                             battery_type = COALESCE(custom_battery_type, ?),
                             voltage_entity_id = ?,
                             last_level = COALESCE(?, last_level),
@@ -496,6 +499,26 @@ class BatteryDatabase:
                 cur.execute(
                     "UPDATE devices SET custom_battery_type = NULL WHERE entity_id = ?",
                     (entity_id,),
+                )
+            conn.commit()
+            return True
+
+    def set_custom_name(
+        self, entity_id: str, custom_name: str, fallback_name: str | None = None
+    ) -> bool:
+        """Persist a user-defined display name override (or clear it to restore HA name)."""
+        clean = (custom_name or "").strip()
+        with self._connect() as conn:
+            cur = conn.cursor()
+            if clean:
+                cur.execute(
+                    "UPDATE devices SET custom_name = ?, friendly_name = ? WHERE entity_id = ?",
+                    (clean, clean, entity_id),
+                )
+            else:
+                cur.execute(
+                    "UPDATE devices SET custom_name = NULL, friendly_name = COALESCE(?, friendly_name) WHERE entity_id = ?",
+                    (fallback_name, entity_id),
                 )
             conn.commit()
             return True
