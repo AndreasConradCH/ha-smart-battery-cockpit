@@ -58,6 +58,38 @@ from .websocket_api import async_register_websocket_api
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.SENSOR]
 
+_NON_BATTERY_VOLTAGE_KEYWORDS = (
+    "panel",
+    "solar",
+    "pv_",
+    "_pv",
+    "grid",
+    "mains",
+    "ac_",
+    "_ac",
+    "load_",
+    "input_",
+    "output_",
+    "usb_",
+    "charger_",
+    "line_",
+    "phase_",
+)
+
+
+def _voltage_entity_priority(entity_id: str) -> int:
+    """Rank candidate voltage sensors on a device (higher = better battery voltage match, 0 = ignore)."""
+    low = entity_id.lower()
+    if "voltage" not in low and "spannung" not in low:
+        return 0
+    if any(kw in low for kw in _NON_BATTERY_VOLTAGE_KEYWORDS):
+        return 0
+    if "battery" in low or "batterie" in low or "batt" in low:
+        return 3
+    if "operating_voltage" in low:
+        return 2
+    return 1
+
 
 class SmartBatteryManager:
     """Coordinates Home Assistant state collection, SQLite persistence, and notifications."""
@@ -114,8 +146,8 @@ class SmartBatteryManager:
         dev_reg = dr.async_get(self.hass)
         area_reg = ar.async_get(self.hass)
 
-        # Index voltage and battery-type entities by device_id
-        volt_by_dev: dict[str, str] = {}
+        # Index voltage and battery-type entities by device_id (preferring explicit battery_voltage over panel/grid voltage)
+        volt_by_dev: dict[str, tuple[int, str]] = {}
         type_by_dev: dict[str, str] = {}
         for entity_entry in ent_reg.entities.values():
             if not entity_entry.device_id or entity_entry.disabled:
@@ -124,8 +156,11 @@ class SmartBatteryManager:
             if not eid.startswith("sensor."):
                 continue
             low_eid = eid.lower()
-            if "voltage" in low_eid or "spannung" in low_eid:
-                volt_by_dev[entity_entry.device_id] = eid
+            v_prio = _voltage_entity_priority(low_eid)
+            if v_prio > 0:
+                prev = volt_by_dev.get(entity_entry.device_id)
+                if prev is None or v_prio > prev[0]:
+                    volt_by_dev[entity_entry.device_id] = (v_prio, eid)
             elif "battery_type" in low_eid or "batterietyp" in low_eid:
                 type_by_dev[entity_entry.device_id] = eid
 
@@ -178,7 +213,8 @@ class SmartBatteryManager:
             area = area_reg.async_get_area(area_id) if area_id else None
             room = area.name if area else "Home"
 
-            volt_eid = volt_by_dev.get(dev_id) if dev_id else None
+            volt_pair = volt_by_dev.get(dev_id) if dev_id else None
+            volt_eid = volt_pair[1] if volt_pair else None
             volt_mv = None
             if volt_eid:
                 v_state = self.hass.states.get(volt_eid)
@@ -261,7 +297,8 @@ class SmartBatteryManager:
             area = area_reg.async_get_area(area_id) if area_id else None
             room = area.name if area else "Home"
 
-            volt_eid = volt_by_dev.get(dev_id) if dev_id else None
+            volt_pair = volt_by_dev.get(dev_id) if dev_id else None
+            volt_eid = volt_pair[1] if volt_pair else None
             volt_mv = None
             if volt_eid:
                 v_state = self.hass.states.get(volt_eid)
@@ -647,7 +684,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             frontend_url_path=PANEL_URL_PATH,
             sidebar_title=PANEL_TITLE,
             sidebar_icon=PANEL_ICON,
-            module_url=f"{STATIC_URL_PATH}/smart-battery-cockpit-panel.js?v=1.3.0",
+            module_url=f"{STATIC_URL_PATH}/smart-battery-cockpit-panel.js?v=1.3.1",
             embed_iframe=False,
             require_admin=False,
         )

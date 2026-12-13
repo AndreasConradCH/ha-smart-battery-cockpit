@@ -188,7 +188,7 @@ class SmartBatteryCockpitPanel extends HTMLElement {
   }
 
   _formatVoltage(mv) {
-    if (!mv) return "-";
+    if (mv === null || mv === undefined) return "-";
     const unit = this._data?.voltage_unit || "V";
     if (unit === "mV") return `${Math.round(mv)} mV`;
     if (unit === "both") return `${(mv / 1000).toFixed(2)} V (${Math.round(mv)} mV)`;
