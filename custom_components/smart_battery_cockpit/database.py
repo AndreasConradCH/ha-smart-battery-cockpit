@@ -176,7 +176,7 @@ class BatteryDatabase:
                 volt_mv = s.get("voltage_mv")
 
                 cur.execute(
-                    "SELECT last_level, last_replaced_at, pending_swap_to, custom_name FROM devices WHERE entity_id = ?",
+                    "SELECT last_level, last_replaced_at, pending_swap_to, custom_name, voltage_entity_id FROM devices WHERE entity_id = ?",
                     (eid,),
                 )
                 row = cur.fetchone()
@@ -246,6 +246,16 @@ class BatteryDatabase:
                                 "old_pct": prev_level,
                                 "new_pct": pct,
                             }
+                        )
+
+                    # If the matched voltage sensor entity changed (e.g. panel_voltage -> battery_voltage),
+                    # automatically clear stale voltage readings from previous days so the chart stays clean.
+                    prev_volt_eid = row["voltage_entity_id"]
+                    new_volt_eid = s["voltage_entity_id"]
+                    if prev_volt_eid and new_volt_eid and prev_volt_eid != new_volt_eid:
+                        cur.execute(
+                            "UPDATE daily_roundtrip SET voltage_mv = NULL WHERE entity_id = ? AND date < ?",
+                            (eid, today_str),
                         )
 
                     cur.execute(
@@ -519,6 +529,45 @@ class BatteryDatabase:
                 cur.execute(
                     "UPDATE devices SET custom_name = NULL, friendly_name = COALESCE(?, friendly_name) WHERE entity_id = ?",
                     (fallback_name, entity_id),
+                )
+            conn.commit()
+            return True
+
+    def reset_device_history(self, entity_id: str, mode: str = "voltage") -> bool:
+        """Reset stored voltage readings or full daily chart history for a single device."""
+        today_str = datetime.date.today().isoformat()
+        with self._connect() as conn:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT last_level, last_voltage_mv FROM devices WHERE entity_id = ?",
+                (entity_id,),
+            )
+            row = cur.fetchone()
+            if not row:
+                return False
+
+            if mode == "all":
+                cur.execute(
+                    "DELETE FROM daily_roundtrip WHERE entity_id = ? AND date < ?",
+                    (entity_id, today_str),
+                )
+                cur.execute(
+                    """
+                    UPDATE daily_roundtrip
+                    SET voltage_mv = ?, delta_24h = 0.0
+                    WHERE entity_id = ? AND date = ?
+                    """,
+                    (row["last_voltage_mv"], entity_id, today_str),
+                )
+            else:
+                # mode == "voltage": preserve charge (%) curve, clear old voltage readings
+                cur.execute(
+                    "UPDATE daily_roundtrip SET voltage_mv = NULL WHERE entity_id = ? AND date < ?",
+                    (entity_id, today_str),
+                )
+                cur.execute(
+                    "UPDATE daily_roundtrip SET voltage_mv = ? WHERE entity_id = ? AND date = ?",
+                    (row["last_voltage_mv"], entity_id, today_str),
                 )
             conn.commit()
             return True

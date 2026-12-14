@@ -23,6 +23,7 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_restore_entity)
     websocket_api.async_register_command(hass, ws_set_battery_type)
     websocket_api.async_register_command(hass, ws_set_custom_name)
+    websocket_api.async_register_command(hass, ws_reset_history)
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/get_data"})
@@ -196,5 +197,28 @@ async def ws_set_custom_name(
         connection.send_error(msg["id"], "not_ready", "Smart Battery Cockpit is not initialized.")
         return
     await manager.async_set_custom_name(msg["entity_id"], msg["custom_name"])
+    data = await manager.async_get_data()
+    connection.send_result(msg["id"], data)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/reset_history",
+        vol.Required("entity_id"): str,
+        vol.Optional("mode", default="voltage"): vol.In(["voltage", "all"]),
+    }
+)
+@websocket_api.async_response
+async def ws_reset_history(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Reset stored voltage readings or full chart history for a device."""
+    manager = hass.data.get(DOMAIN, {}).get("manager")
+    if manager is None:
+        connection.send_error(msg["id"], "not_ready", "Smart Battery Cockpit is not initialized.")
+        return
+    await manager.async_reset_device_history(msg["entity_id"], msg.get("mode", "voltage"))
     data = await manager.async_get_data()
     connection.send_result(msg["id"], data)

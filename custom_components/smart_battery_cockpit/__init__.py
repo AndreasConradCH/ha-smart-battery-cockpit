@@ -453,6 +453,13 @@ class SmartBatteryManager:
         )
         async_dispatcher_send(self.hass, SIGNAL_DATA_UPDATED)
 
+    async def async_reset_device_history(self, entity_id: str, mode: str = "voltage") -> None:
+        """Reset stored voltage or full chart history for a device in SQLite."""
+        await self.hass.async_add_executor_job(
+            self.db.reset_device_history, entity_id, mode
+        )
+        async_dispatcher_send(self.hass, SIGNAL_DATA_UPDATED)
+
     async def async_exclude_entity(self, entity_id: str) -> None:
         """Add an entity_id to excluded_entities in entry options and resync SQLite."""
         current = set(self.excluded_entities)
@@ -684,7 +691,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             frontend_url_path=PANEL_URL_PATH,
             sidebar_title=PANEL_TITLE,
             sidebar_icon=PANEL_ICON,
-            module_url=f"{STATIC_URL_PATH}/smart-battery-cockpit-panel.js?v=1.3.1",
+            module_url=f"{STATIC_URL_PATH}/smart-battery-cockpit-panel.js?v=1.3.2",
             embed_iframe=False,
             require_admin=False,
         )

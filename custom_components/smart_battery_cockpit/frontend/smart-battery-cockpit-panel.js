@@ -187,6 +187,32 @@ class SmartBatteryCockpitPanel extends HTMLElement {
     }, 40);
   }
 
+  async _resetHistory(mode) {
+    if (!this._hass || !this._currentChartEntityId) return;
+    const dev = this._data?.devices?.find((x) => x.entity_id === this._currentChartEntityId);
+    const label = dev?.friendly_name || this._currentChartEntityId;
+    const promptMsg =
+      mode === "all"
+        ? `Reset the entire daily chart history for "${label}" (keeping only today's reading)?`
+        : `Clear previous voltage readings from the chart for "${label}" (keeping the charge % history and today's voltage)?`;
+    if (!confirm(promptMsg)) return;
+    try {
+      this._data = await this._hass.callWS({
+        type: "smart_battery_cockpit/reset_history",
+        entity_id: this._currentChartEntityId,
+        mode,
+      });
+      this._updateUI();
+      this._openChartModal(this._currentChartEntityId);
+      this._showToast(
+        mode === "all" ? `🗑️ Chart history reset for ${label}!` : `⚡ Voltage history cleared for ${label}!`,
+        "#16a34a"
+      );
+    } catch (err) {
+      this._showToast("Error resetting history: " + (err.message || err), "#dc2626");
+    }
+  }
+
   _formatVoltage(mv) {
     if (mv === null || mv === undefined) return "-";
     const unit = this._data?.voltage_unit || "V";
@@ -351,7 +377,11 @@ class SmartBatteryCockpitPanel extends HTMLElement {
         <div class="modal-box">
           <div class="modal-header">
             <div><h2 id="modalTitle" style="margin:0;font-size:1.3rem;">📈 Battery History</h2><div id="modalSub" class="sub"></div></div>
-            <button class="btn btn-sm" id="btnCloseModal">✕ Close</button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <button class="btn btn-sm" id="btnResetVoltage" title="Clear old voltage points while keeping % history">⚡ Reset Voltage</button>
+              <button class="btn btn-sm" id="btnResetChart" title="Clear all past chart history for this device">🗑️ Reset Chart</button>
+              <button class="btn btn-sm" id="btnCloseModal">✕ Close</button>
+            </div>
           </div>
           <div class="modal-kpis" id="modalKpis"></div>
           <div class="chart-wrap" id="chartWrap">
@@ -415,6 +445,8 @@ class SmartBatteryCockpitPanel extends HTMLElement {
     sr.getElementById("btnRoundtrip").addEventListener("click", () => this._triggerRoundtrip());
     sr.getElementById("btnRefresh").addEventListener("click", () => this._loadData());
     sr.getElementById("btnCloseModal").addEventListener("click", () => sr.getElementById("chartModal").classList.remove("open"));
+    sr.getElementById("btnResetVoltage").addEventListener("click", () => this._resetHistory("voltage"));
+    sr.getElementById("btnResetChart").addEventListener("click", () => this._resetHistory("all"));
     sr.getElementById("chartModal").addEventListener("click", (e) => {
       if (e.target.id === "chartModal") sr.getElementById("chartModal").classList.remove("open");
     });
@@ -688,6 +720,7 @@ class SmartBatteryCockpitPanel extends HTMLElement {
     const sr = this.shadowRoot;
     const d = this._data.devices.find((x) => x.entity_id === entityId);
     if (!d) return;
+    this._currentChartEntityId = entityId;
 
     sr.getElementById("modalTitle").textContent = `📈 ${d.friendly_name}`;
     sr.getElementById("modalSub").textContent = `${d.room || "Home"} · ${d.manufacturer || ""} ${d.model || ""} · ${d.battery_type || "-"} · ${d.entity_id}`;
